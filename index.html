@@ -1,0 +1,122 @@
+<!-- index.html -->
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CF 域名在线优选</title>
+  <meta name="description" content="Cloudflare 域名在线测速优选，支持官方边缘域名、第三方优选、反代域名，纯前端实现。">
+  <link rel="stylesheet" href="https://flags.etoj.run.place/css/flag-icons.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">CF</div>
+        <div class="brand-text">
+          <h1>CF 域名在线优选</h1>
+          <p>边缘域名 · 第三方优选 · 反代域名 —— 纯前端测速，无地域限制</p>
+        </div>
+      </div>
+      <button id="themeBtn" class="icon-btn" type="button" title="切换主题">🌙</button>
+    </header>
+
+    <section class="card">
+      <header class="card-head">
+        <h2>① 域名列表</h2>
+        <span class="badge" id="lineCount">0 个域名</span>
+      </header>
+      <div class="card-body">
+        <div class="toolbar">
+          <label class="field">
+            <span>超时</span>
+            <input id="timeoutInput" type="number" min="500" max="20000" step="100" value="4000">
+            <span class="unit">ms</span>
+          </label>
+          <label class="field">
+            <span>并发</span>
+            <input id="concurrencyInput" type="number" min="1" max="64" step="1" value="16">
+          </label>
+          <label class="field">
+            <span>未指定端口</span>
+            <select id="portSelect">
+              <option value="random">随机（推荐）</option>
+              <option value="443">443</option>
+              <option value="2053">2053</option>
+              <option value="2083">2083</option>
+              <option value="2087">2087</option>
+              <option value="2096">2096</option>
+              <option value="8443">8443</option>
+            </select>
+          </label>
+          <div class="toolbar-actions">
+            <button id="loadDefaultBtn" class="btn btn-ghost" type="button">📚 默认域名库</button>
+            <button id="uploadBtn" class="btn btn-ghost" type="button">📁 上传文件</button>
+            <button id="clearBtn" class="btn btn-ghost" type="button">🗑 清空</button>
+            <input id="fileInput" type="file" accept=".txt,.csv,.list,text/plain" hidden>
+          </div>
+        </div>
+
+        <div class="editor">
+          <div class="editor-gutter"><pre id="gutterInner">1</pre></div>
+          <textarea id="domainInput" spellcheck="false" autocomplete="off" autocapitalize="off"
+            placeholder="每行一个域名，可带端口：&#10;example.com&#10;proxy.example.com:8443&#10;&#10;未写端口的，测速时会自动分配 CF 官方 HTTPS 端口"></textarea>
+        </div>
+        <p class="hint">反代域名请务必在行尾指定端口（例如 proxy.example.com:8443）；未指定端口的域名将自动分配 CF 官方 HTTPS 端口。</p>
+
+        <div class="runbar">
+          <button id="runBtn" class="btn btn-primary btn-lg" type="button">开始测速</button>
+          <div class="progress">
+            <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+            <div class="progress-text" id="progressText">等待开始</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card-head">
+        <h2>② 优选结果</h2>
+        <span class="badge" id="resultCount">0 个可用</span>
+      </header>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th class="col-check"><input type="checkbox" id="selectAllCheck" aria-label="全选"></th>
+              <th class="sortable" data-sort="address">优选域名<span class="arrow"></span></th>
+              <th class="sortable" data-sort="country">国家/地区<span class="arrow"></span></th>
+              <th class="sortable" data-sort="colo">机房<span class="arrow"></span></th>
+              <th class="sortable" data-sort="latency">延迟<span class="arrow"></span></th>
+            </tr>
+          </thead>
+          <tbody id="resultBody">
+            <tr><td colspan="5" class="empty">暂无结果，点击上方「开始测速」</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <footer class="card-foot">
+        <div class="foot-left">
+          <button class="btn btn-ghost" id="selectAllBtn" type="button">全选</button>
+          <button class="btn btn-ghost" id="invertBtn" type="button">反选</button>
+          <button class="btn btn-ghost" id="unselectBtn" type="button">取消选择</button>
+          <span class="muted" id="selectedCount">已选 0 个</span>
+        </div>
+        <div class="foot-right">
+          <button class="btn btn-ghost" id="copyBtn" type="button">复制配置</button>
+          <button class="btn btn-ghost" id="csvBtn" type="button">导出 CSV</button>
+          <button class="btn btn-primary" id="txtBtn" type="button">导出 TXT</button>
+        </div>
+      </footer>
+    </section>
+
+    <footer class="page-foot">
+      <p>纯前端实现 · 所有测速均在浏览器内完成 · 可直接托管于 GitHub Pages</p>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
