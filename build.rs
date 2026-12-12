@@ -1,9 +1,16 @@
 fn main() {
-    // 仅在 Windows 目标上编译资源
+    // 仅在目标平台为 Windows 时执行
     if std::env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows" {
         let mut res = winres::WindowsResource::new();
         
-        // 这里填入你的名字！
+        // 兼容 GitHub Actions (Ubuntu 交叉编译到 Windows)
+        // 显式指定带前缀的 MinGW 工具链名称，防止 winres 找不到工具
+        if std::env::consts::OS == "linux" {
+            res.set_windres_path("x86_64-w64-mingw32-windres");
+            res.set_ar_path("x86_64-w64-mingw32-ar");
+        }
+
+        // 你的个人信息
         res.set("CompanyName", "CB_X2_Jun");
         res.set("FileDescription", "CF 域名在线优选本地版");
         res.set("ProductName", "BestCF Local");
