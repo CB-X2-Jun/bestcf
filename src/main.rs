@@ -1,8 +1,9 @@
-use std::io::Read;
-use std::path::Path;
 use reqwest::blocking::Client;
-use tiny_http::{Header, Response, Server, StatusCode};
 use serde::{Deserialize, Serialize};
+use std::io::Read;
+use std::net::ToSocketAddrs;
+use std::path::Path;
+use tiny_http::{Header, Response, Server, StatusCode};
 
 #[derive(Deserialize)]
 struct ProbeQuery {
@@ -19,16 +20,20 @@ struct ProbeResult {
 }
 
 fn main() {
-    let server = Server::http(("127.0.0.1", 25880)).unwrap();
-    let _ = open::that("http://127.0.0.1:25880");
+    let port = 25880;
+    let server = Server::http(("127.0.0.1", port)).unwrap();
+    let url = format!("http://127.0.0.1:{}", port);
+    let _ = open::that(&url);
+    println!("Server running at {}", url);
 
+    // 构建共享的默认 Client（忽略证书错误）
     let client = Client::builder()
-        .danger_accept_invalid_certs(true)  // 反代域名没证书也能测
+        .danger_accept_invalid_certs(true)
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .unwrap();
 
-    // 关键：每个请求丢进独立线程，不再串行阻塞
+    // 多线程处理请求，防止并发阻塞
     for request in server.incoming_requests() {
         let client = client.clone();
         std::thread::spawn(move || handle_request(request, client));
@@ -67,45 +72,118 @@ fn handle_probe(request: tiny_http::Request, client: &Client, url_path: &str) {
         }
     };
 
+    let mut latency = None;
+    let mut colo = None;
+    let mut err_msg = String::new();
+
+    // ---------- 阶段一：尝试直连测速 ----------
     let target = format!("https://{}:{}/cdn-cgi/trace", query.host, query.port);
     let start = std::time::Instant::now();
 
-    let result = match client.get(&target).send() {
+    match client.get(&target).send() {
         Ok(resp) => {
-            let latency = start.elapsed().as_millis() as u64;
-            let cf_ray = resp.headers()
+            let l = start.elapsed().as_millis() as u64;
+            let cf_ray = resp
+                .headers()
                 .get("cf-ray")
                 .and_then(|v| v.to_str().ok())
                 .map(|s| s.rsplit('-').next().unwrap_or("").to_uppercase());
-            let status = resp.status();
 
-            if status.is_success() {
-                let body = resp.text().unwrap_or_default();
-                let colo = body.lines()
-                    .find(|l| l.starts_with("colo="))
-                    .map(|l| l[5..].trim().to_uppercase());
-                ProbeResult {
-                    ok: true,
-                    latency: Some(latency),
-                    colo: colo.or(cf_ray),
-                    error: None,
+            let is_cf = resp
+                .headers()
+                .get("server")
+                .and_then(|v| v.to_str().ok())
+                .map_or(false, |s| s.to_lowercase().contains("cloudflare"));
+
+            if cf_ray.is_some() || is_cf {
+                latency = Some(l);
+                if resp.status().is_success() {
+                    let body = resp.text().unwrap_or_default();
+                    let body_colo = body
+                        .lines()
+                        .find(|line| line.starts_with("colo="))
+                        .map(|line| line[5..].trim().to_uppercase());
+                    colo = body_colo.or(cf_ray);
+                } else {
+                    colo = cf_ray;
                 }
             } else {
-                // 403 但 CF-RAY 可读（第三方优选 / 有证书的反代）
-                ProbeResult {
-                    ok: true,
-                    latency: Some(latency),
-                    colo: cf_ray,
-                    error: None,
-                }
+                err_msg = format!("非CF节点 (HTTP {})", resp.status());
             }
         }
-        Err(e) => ProbeResult {
+        Err(e) => {
+            // 直连大概率因为 SNI 不匹配导致 TLS 握手失败 (反代域名常见)
+            err_msg = format!("直连失败: {}", e);
+        }
+    }
+
+    // ---------- 阶段二：兜底测试（针对纯正反代域名） ----------
+    if latency.is_none() {
+        // 解析反代域名的 IP
+        if let Ok(addrs) = (query.host.as_str(), query.port).to_socket_addrs() {
+            for addr in addrs {
+                // 构建针对该 IP 的专属 Client，强制绑定常见 CF 域名的 SNI
+                let fallback_client = reqwest::blocking::Client::builder()
+                    .danger_accept_invalid_certs(true)
+                    .timeout(std::time::Duration::from_secs(5))
+                    .resolve("cloudflare.com", addr)
+                    .resolve("ipin.io", addr)
+                    .resolve("ip.sb", addr)
+                    .build()
+                    .unwrap();
+
+                let fallbacks = ["cloudflare.com", "ipin.io", "ip.sb"];
+                for sni in &fallbacks {
+                    let fb_url = format!("https://{}:{}/cdn-cgi/trace", sni, query.port);
+                    let fb_start = std::time::Instant::now();
+
+                    if let Ok(resp) = fallback_client.get(&fb_url).send() {
+                        let l = fb_start.elapsed().as_millis() as u64;
+                        let cf_ray = resp
+                            .headers()
+                            .get("cf-ray")
+                            .and_then(|v| v.to_str().ok())
+                            .map(|s| s.rsplit('-').next().unwrap_or("").to_uppercase());
+
+                        if cf_ray.is_some() {
+                            latency = Some(l);
+                            if resp.status().is_success() {
+                                let body = resp.text().unwrap_or_default();
+                                let body_colo = body
+                                    .lines()
+                                    .find(|line| line.starts_with("colo="))
+                                    .map(|line| line[5..].trim().to_uppercase());
+                                colo = body_colo.or(cf_ray);
+                            } else {
+                                colo = cf_ray;
+                            }
+                            break; // 成功获取机房，跳出备选 SNI 循环
+                        }
+                    }
+                }
+                if latency.is_some() {
+                    break; // 成功获取机房，跳出 IP 循环
+                }
+            }
+        } else {
+            err_msg.push_str(" | 无法解析反代 IP");
+        }
+    }
+
+    let result = if let Some(l) = latency {
+        ProbeResult {
+            ok: true,
+            latency: Some(l),
+            colo,
+            error: None,
+        }
+    } else {
+        ProbeResult {
             ok: false,
             latency: None,
             colo: None,
-            error: Some(e.to_string()),
-        },
+            error: Some(format!("{} | 兜底测试失败", err_msg)),
+        }
     };
 
     let json = serde_json::to_string(&result).unwrap();
@@ -115,23 +193,20 @@ fn handle_probe(request: tiny_http::Request, client: &Client, url_path: &str) {
 }
 
 fn handle_domains(request: tiny_http::Request, client: &Client) {
+    // 你可以把这里的 URL 换成你自己的仓库地址
     let remote = "https://cb-x2-jun.github.io/bestcf/domains.txt";
     match client.get(remote).send() {
-        Ok(resp) if resp.status().is_success() => {
-            match resp.text() {
-                Ok(text) => {
-                    let response = Response::from_string(text)
-                        .with_header(Header::from_bytes(
-                            "Content-Type",
-                            "text/plain; charset=utf-8",
-                        ).unwrap());
-                    let _ = request.respond(response);
-                }
-                Err(_) => {
-                    let _ = request.respond(Response::empty(StatusCode(502)));
-                }
+        Ok(resp) if resp.status().is_success() => match resp.text() {
+            Ok(text) => {
+                let response = Response::from_string(text).with_header(
+                    Header::from_bytes("Content-Type", "text/plain; charset=utf-8").unwrap(),
+                );
+                let _ = request.respond(response);
             }
-        }
+            Err(_) => {
+                let _ = request.respond(Response::empty(StatusCode(502)));
+            }
+        },
         _ => {
             let _ = request.respond(Response::empty(StatusCode(502)));
         }
@@ -167,12 +242,12 @@ fn handle_static(request: tiny_http::Request, url_path: &str) {
 
     let mime = match Path::new(&file_path).extension().and_then(|e| e.to_str()) {
         Some("html") => "text/html; charset=utf-8",
-        Some("css")  => "text/css; charset=utf-8",
-        Some("js")   => "application/javascript; charset=utf-8",
-        _            => "application/octet-stream",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js") => "application/javascript; charset=utf-8",
+        _ => "application/octet-stream",
     };
 
-    let response = Response::from_data(buf)
-        .with_header(Header::from_bytes("Content-Type", mime).unwrap());
+    let response =
+        Response::from_data(buf).with_header(Header::from_bytes("Content-Type", mime).unwrap());
     let _ = request.respond(response);
 }
