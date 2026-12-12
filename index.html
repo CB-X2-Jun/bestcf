@@ -1,11 +1,10 @@
-<!-- index.html -->
 <!DOCTYPE html>
 <html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CF 域名在线优选</title>
-  <meta name="description" content="Cloudflare 域名在线测速优选，支持官方边缘域名、第三方优选、反代域名，纯前端实现。">
+  <title>CF 域名在线优选 · 本地版</title>
+  <meta name="description" content="Cloudflare 域名测速优选（本地程序），支持边缘域名、第三方优选、反代域名。">
   <link rel="stylesheet" href="https://flags.etoj.run.place/css/flag-icons.min.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -16,7 +15,7 @@
         <div class="logo">CF</div>
         <div class="brand-text">
           <h1>CF 域名在线优选</h1>
-          <p>边缘域名 · 第三方优选 · 反代域名 —— 纯前端测速，无地域限制</p>
+          <p>边缘域名 · 第三方优选 · 反代域名 —— 本地程序测速，反映你本机网络环境</p>
         </div>
       </div>
       <button id="themeBtn" class="icon-btn" type="button" title="切换主题">🌙</button>
@@ -31,7 +30,7 @@
         <div class="toolbar">
           <label class="field">
             <span>超时</span>
-            <input id="timeoutInput" type="number" min="500" max="20000" step="100" value="4000">
+            <input id="timeoutInput" type="number" min="500" max="20000" step="100" value="5000">
             <span class="unit">ms</span>
           </label>
           <label class="field">
@@ -61,9 +60,13 @@
         <div class="editor">
           <div class="editor-gutter"><pre id="gutterInner">1</pre></div>
           <textarea id="domainInput" spellcheck="false" autocomplete="off" autocapitalize="off"
-            placeholder="每行一个域名，可带端口：&#10;example.com&#10;proxy.example.com:8443&#10;&#10;未写端口的，测速时会自动分配 CF 官方 HTTPS 端口"></textarea>
+            placeholder="每行一个域名，可带端口：&#10;example.com&#10;proxy.example.com:8443&#10;&#10;未写端口的，测速前会自动分配 CF 官方 HTTPS 端口"></textarea>
         </div>
-        <p class="hint">反代域名请务必在行尾指定端口（例如 proxy.example.com:8443）；未指定端口的域名将自动分配 CF 官方 HTTPS 端口。</p>
+        <p class="hint">
+          反代域名请务必显式指定端口（如 <code>proxy.example.com:8443</code>）；
+          未指定端口的视为 CF 边缘域名或第三方优选，测速前自动分配 CF 官方 HTTPS 端口。<br>
+          测速由本地程序发起，不受浏览器 CORS / TLS 限制，反代域名即使没有有效证书也能测延迟。
+        </p>
 
         <div class="runbar">
           <button id="runBtn" class="btn btn-primary btn-lg" type="button">开始测速</button>
@@ -112,7 +115,7 @@
     </section>
 
     <footer class="page-foot">
-      <p>纯前端实现 · 所有测速均在浏览器内完成 · 可直接托管于 GitHub Pages</p>
+      <p>本地程序 · 测速由 Rust 后端发起 · 反映你当前网络环境下的真实接入点</p>
     </footer>
   </div>
 
