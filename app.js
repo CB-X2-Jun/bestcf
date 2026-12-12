@@ -1,8 +1,11 @@
-/* app.js */
 (function () {
   'use strict';
 
   const OFFICIAL_PORTS = [443, 2053, 2083, 2087, 2096, 8443];
+  const LOCAL_BASE = 'http://127.0.0.1:25880';
+  const PROBE_API = LOCAL_BASE + '/api/probe';
+  const DOMAINS_API = LOCAL_BASE + '/api/domains';
+  const IATA_MAP_URL = 'https://cdn.jsdelivr.net/gh/LufsX/Cloudflare-Data-Center-IATA-Code-list/cloudflare-iata-full.json';
 
   const els = {
     domainInput: document.getElementById('domainInput'),
@@ -40,7 +43,48 @@
   let running = false;
   let abortController = null;
 
-  // ---------- Theme ----------
+  // ============ IATA 机房映射 ============
+  let COLO_MAP = {};
+  const regionNames = (typeof Intl !== 'undefined' && Intl.DisplayNames)
+    ? new Intl.DisplayNames(['zh-CN'], { type: 'region' })
+    : null;
+
+  async function loadIataMap() {
+    try {
+      const res = await fetch(IATA_MAP_URL, { cache: 'force-cache' });
+      if (res.ok) COLO_MAP = await res.json();
+    } catch (e) {
+      console.warn('IATA 映射加载失败，机房将只显示代码', e);
+    }
+  }
+
+  function getLocation(colo) {
+    if (!colo) return { country: '', countryCode: '', city: '' };
+    const entry = COLO_MAP[String(colo).toUpperCase()];
+    if (!entry) return { country: '', countryCode: '', city: '' };
+
+    let countryCode = '';
+    let country = '';
+    let city = '';
+
+    if (typeof entry === 'string') {
+      city = entry;
+    } else {
+      countryCode = String(entry.cca2 || '').toUpperCase();
+      if (countryCode && regionNames) {
+        try { country = regionNames.of(countryCode); } catch (_) { /* ignore */ }
+      }
+      let rawPlace = entry.place_zh || entry.place || '';
+      if (country && rawPlace.startsWith(country)) {
+        rawPlace = rawPlace.slice(country.length).trim();
+      }
+      city = rawPlace;
+    }
+
+    return { country, countryCode, city };
+  }
+
+  // ============ 主题 ============
   function initTheme() {
     const saved = localStorage.getItem('cf-opt-theme');
     if (saved === 'dark' || saved === 'light') {
@@ -64,7 +108,7 @@
     updateThemeBtn();
   });
 
-  // ---------- Editor line numbers ----------
+  // ============ 行号 ============
   function updateGutter() {
     const value = els.domainInput.value;
     const lines = value.length ? value.split('\n').length : 1;
@@ -72,7 +116,10 @@
     for (let i = 1; i <= lines; i++) html += i + '\n';
     els.gutterInner.textContent = html;
     const validLines = value.trim()
-      ? value.split('\n').filter(l => l.trim() && !l.trim().startsWith('#') && !l.trim().startsWith('//')).length
+      ? value.split('\n').filter(l => {
+          const t = l.trim();
+          return t && !t.startsWith('#') && !t.startsWith('//');
+        }).length
       : 0;
     els.lineCount.textContent = validLines + ' 个域名';
     syncGutterScroll();
@@ -83,7 +130,7 @@
   els.domainInput.addEventListener('input', updateGutter);
   els.domainInput.addEventListener('scroll', syncGutterScroll);
 
-  // ---------- Toast ----------
+  // ============ Toast ============
   let toastTimer = null;
   function toast(msg) {
     els.toast.textContent = msg;
@@ -92,11 +139,10 @@
     toastTimer = setTimeout(() => els.toast.classList.remove('show'), 3000);
   }
 
-  // ---------- Parsing ----------
+  // ============ 解析 ============
   function parseLine(line) {
     let s = line.trim();
     if (!s) return null;
-    // remove comments
     const hashIdx = s.indexOf('#');
     if (hashIdx !== -1) s = s.slice(0, hashIdx).trim();
     const slashIdx = s.indexOf('//');
@@ -149,8 +195,7 @@
   }
 
   function prepareAddresses() {
-    const text = els.domainInput.value;
-    const items = parseInput(text);
+    const items = parseInput(els.domainInput.value);
     if (!items.length) {
       toast('请输入至少一个有效域名');
       return null;
@@ -170,98 +215,55 @@
     return addresses;
   }
 
-  // ---------- Measurement ----------
+  // ============ 测速（走本地 API） ============
   async function measureAddress(item, timeout, signal) {
-    const base = `https://${item.host}:${item.port}`;
-    const traceUrl = `${base}/cdn-cgi/trace?_t=${Date.now()}`;
-    const start = performance.now();
-
-    // Primary: CORS fetch to /cdn-cgi/trace
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeout);
       const onAbort = () => controller.abort();
-      signal.addEventListener('abort', onAbort);
-      try {
-        const res = await fetch(traceUrl, { cache: 'no-store', mode: 'cors', signal: controller.signal });
-        clearTimeout(timer);
-        signal.removeEventListener('abort', onAbort);
-        if (res.ok) {
-          const text = await res.text();
-          const latency = Math.max(1, Math.round(performance.now() - start));
-          const map = {};
-          text.split(/\r?\n/).forEach(line => {
-            const idx = line.indexOf('=');
-            if (idx > 0) map[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
-          });
-          return {
-            address: item.address,
-            host: item.host,
-            port: item.port,
-            country: (map.loc || 'XX').toUpperCase(),
-            colo: (map.colo || 'UNK').toUpperCase(),
-            latency
-          };
-        }
-      } catch (e) {
-        clearTimeout(timer);
-        signal.removeEventListener('abort', onAbort);
-        if (signal.aborted) throw e;
-      }
-    } catch (e) {
-      if (signal.aborted) throw e;
-    }
+      if (signal) signal.addEventListener('abort', onAbort);
 
-    // Fallback: no-cors fetch to root
-    if (signal.aborted) throw new Error('aborted');
-    const fallbackStart = performance.now();
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeout);
-      const onAbort = () => controller.abort();
-      signal.addEventListener('abort', onAbort);
+      let res;
       try {
-        await fetch(`${base}/?_t=${Date.now()}`, {
-          cache: 'no-store',
-          mode: 'no-cors',
-          signal: controller.signal
-        });
+        res = await fetch(
+          `${PROBE_API}?host=${encodeURIComponent(item.host)}&port=${item.port}`,
+          { signal: controller.signal, cache: 'no-store' }
+        );
+      } finally {
         clearTimeout(timer);
-        signal.removeEventListener('abort', onAbort);
-        const latency = Math.max(1, Math.round(performance.now() - fallbackStart));
-        return {
-          address: item.address,
-          host: item.host,
-          port: item.port,
-          country: 'XX',
-          colo: 'UNK',
-          latency
-        };
-      } catch (e) {
-        clearTimeout(timer);
-        signal.removeEventListener('abort', onAbort);
-        throw e;
+        if (signal) signal.removeEventListener('abort', onAbort);
       }
+
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data || !data.ok) return null;
+
+      return {
+        address: item.address,
+        host: item.host,
+        port: item.port,
+        latency: data.latency,
+        colo: String(data.colo || '').toUpperCase()
+      };
     } catch (e) {
       return null;
     }
   }
 
-  // ---------- Worker pool ----------
+  // ============ 并发池 ============
   async function runPool(items, concurrency, worker, onProgress) {
     let index = 0;
     let completed = 0;
     const total = items.length;
-    const workers = [];
     const size = Math.min(Math.max(1, concurrency), total);
+    const workers = [];
     for (let i = 0; i < size; i++) {
       workers.push((async () => {
         while (true) {
           const current = index++;
           if (current >= total) break;
-          const item = items[current];
           try {
-            const res = await worker(item);
+            const res = await worker(items[current]);
             if (res) results.push(res);
           } catch (e) { /* ignore */ }
           completed++;
@@ -278,21 +280,17 @@
     els.progressText.textContent = `${done} / ${total}`;
   }
 
-  // ---------- Test runner ----------
+  // ============ 测试主流程 ============
   async function startTest() {
     if (running) {
       if (abortController) abortController.abort();
-      running = false;
-      els.runBtn.textContent = '开始测速';
-      els.runBtn.classList.remove('btn-danger');
-      els.runBtn.classList.add('btn-primary');
       return;
     }
 
     const addresses = prepareAddresses();
     if (!addresses) return;
 
-    const timeout = Math.max(500, Math.min(20000, Number(els.timeoutInput.value) || 4000));
+    const timeout = Math.max(500, Math.min(20000, Number(els.timeoutInput.value) || 5000));
     const concurrency = Math.max(1, Math.min(64, Number(els.concurrencyInput.value) || 16));
     els.timeoutInput.value = timeout;
     els.concurrencyInput.value = concurrency;
@@ -301,7 +299,6 @@
     selectedIds.clear();
     renderResults();
     setProgress(0, addresses.length);
-    els.progressText.textContent = `0 / ${addresses.length}`;
 
     running = true;
     els.runBtn.textContent = '停止测速';
@@ -309,24 +306,23 @@
     els.runBtn.classList.add('btn-danger');
 
     const globalController = new AbortController();
-    const stopped = { value: false };
-    const stopTest = () => {
-      stopped.value = true;
-      globalController.abort();
+    let stopped = false;
+    abortController = {
+      abort() {
+        stopped = true;
+        globalController.abort();
+      }
     };
-    abortController = { abort: stopTest };
 
     await runPool(addresses, concurrency, async (item) => {
-      if (stopped.value) return null;
+      if (stopped) return null;
       try {
-        const res = await measureAddress(item, timeout, globalController.signal);
-        if (stopped.value) return null;
-        return res;
+        return await measureAddress(item, timeout, globalController.signal);
       } catch (e) {
         return null;
       }
     }, (done, total) => {
-      if (!stopped.value) setProgress(done, total);
+      if (!stopped) setProgress(done, total);
     });
 
     running = false;
@@ -338,7 +334,7 @@
     sortResults();
     renderResults();
 
-    if (stopped.value) {
+    if (stopped) {
       els.progressText.textContent = `已停止：${results.length} 个可用 / ${addresses.length} 个测试`;
     } else {
       els.progressText.textContent = `完成：${results.length} 个可用 / ${addresses.length} 个测试`;
@@ -346,24 +342,25 @@
     }
   }
 
-  // ---------- Sorting & rendering ----------
+  // ============ 排序 & 渲染 ============
+  function sortValue(r, key) {
+    if (key === 'country') {
+      const loc = getLocation(r.colo);
+      return loc.country || '';
+    }
+    if (key === 'colo') return r.colo || '';
+    if (key === 'latency') return r.latency == null ? Number.MAX_SAFE_INTEGER : r.latency;
+    if (key === 'address') return r.address || '';
+    return r[key];
+  }
+
   function sortResults() {
     results.sort((a, b) => {
-      let av = a[sortKey];
-      let bv = b[sortKey];
-      if (sortKey === 'latency') {
-        av = av || 0;
-        bv = bv || 0;
-      } else {
-        av = String(av || '');
-        bv = String(bv || '');
-      }
-      let cmp = 0;
-      if (typeof av === 'number' && typeof bv === 'number') {
-        cmp = av - bv;
-      } else {
-        cmp = av.localeCompare(bv);
-      }
+      const av = sortValue(a, sortKey);
+      const bv = sortValue(b, sortKey);
+      let cmp;
+      if (typeof av === 'number' && typeof bv === 'number') cmp = av - bv;
+      else cmp = String(av).localeCompare(String(bv), 'zh-CN');
       return sortDir === 'asc' ? cmp : -cmp;
     });
   }
@@ -385,16 +382,20 @@
     let html = '';
     for (const r of results) {
       const checked = selectedIds.has(r.address) ? 'checked' : '';
-      const flag = r.country && r.country.length === 2 && r.country !== 'XX'
-        ? `<span class="fi fi-${r.country.toLowerCase()}"></span>`
+      const loc = getLocation(r.colo);
+      const flagHtml = loc.countryCode
+        ? `<span class="fi fi-${loc.countryCode.toLowerCase()}"></span>`
         : '';
-      const countryText = r.country && r.country !== 'XX' ? r.country : '未知';
-      const coloText = r.colo && r.colo !== 'UNK' ? r.colo : '未知';
+      const countryText = loc.country ? escapeHtml(loc.country) : '—';
+      const coloText = r.colo
+        ? escapeHtml(r.colo + (loc.city ? ' ' + loc.city : ''))
+        : '—';
+
       html += `<tr data-address="${escapeHtml(r.address)}">
         <td class="col-check"><input type="checkbox" class="row-check" data-address="${escapeHtml(r.address)}" ${checked}></td>
         <td class="mono">${escapeHtml(r.address)}</td>
-        <td>${flag} ${escapeHtml(countryText)}</td>
-        <td class="mono">${escapeHtml(coloText)}</td>
+        <td>${flagHtml} ${countryText}</td>
+        <td class="mono">${coloText}</td>
         <td class="mono">${r.latency}ms</td>
       </tr>`;
     }
@@ -420,7 +421,7 @@
     els.selectAllCheck.indeterminate = checked > 0 && checked < checks.length;
   }
 
-  // ---------- Selection events ----------
+  // ============ 选择 ============
   els.resultBody.addEventListener('change', (e) => {
     if (e.target.classList.contains('row-check')) {
       const addr = e.target.dataset.address;
@@ -433,8 +434,7 @@
 
   els.selectAllCheck.addEventListener('change', () => {
     const checked = els.selectAllCheck.checked;
-    const checks = els.resultBody.querySelectorAll('.row-check');
-    checks.forEach(c => {
+    els.resultBody.querySelectorAll('.row-check').forEach(c => {
       c.checked = checked;
       const addr = c.dataset.address;
       if (checked) selectedIds.add(addr);
@@ -470,7 +470,7 @@
     updateSelectAllCheck();
   });
 
-  // ---------- Sort headers ----------
+  // ============ 排序头 ============
   els.sortHeaders.forEach(th => {
     th.addEventListener('click', () => {
       const key = th.dataset.sort;
@@ -494,7 +494,7 @@
     });
   });
 
-  // ---------- Export ----------
+  // ============ 导出 ============
   function getSelectedResults() {
     if (!selectedIds.size) return results;
     return results.filter(r => selectedIds.has(r.address));
@@ -510,18 +510,23 @@
     const header = ['域名:端口', '国家代码', '机房代码', '延迟'];
     const lines = [header.map(csvEscape).join(',')];
     for (const r of rows) {
-      const country = r.country && r.country !== 'XX' ? r.country : '';
-      const colo = r.colo && r.colo !== 'UNK' ? r.colo : '';
-      lines.push([csvEscape(r.address), csvEscape(country), csvEscape(colo), csvEscape(r.latency + 'ms')].join(','));
+      const loc = getLocation(r.colo);
+      lines.push([
+        csvEscape(r.address),
+        csvEscape(loc.countryCode || ''),
+        csvEscape(r.colo || ''),
+        csvEscape(r.latency + 'ms')
+      ].join(','));
     }
     return lines.join('\r\n');
   }
 
   function buildTxt(rows) {
     return rows.map(r => {
-      const country = r.country && r.country !== 'XX' ? r.country : 'XX';
-      const colo = r.colo && r.colo !== 'UNK' ? r.colo : 'UNK';
-      return `${r.address}#优选域名${country}-${colo}-${r.latency}ms`;
+      const loc = getLocation(r.colo);
+      const countryCode = loc.countryCode || 'XX';
+      const coloCode = r.colo || 'UNK';
+      return `${r.address}#优选域名${countryCode}-${coloCode}-${r.latency}ms`;
     }).join('\n');
   }
 
@@ -546,16 +551,14 @@
   els.csvBtn.addEventListener('click', () => {
     const rows = getSelectedResults();
     if (!rows.length) return toast('没有可导出的结果');
-    const csv = buildCsv(rows);
-    download(`cf-opt-${timestamp()}.csv`, '\uFEFF' + csv, 'text/csv;charset=utf-8');
+    download(`cf-opt-${timestamp()}.csv`, '\uFEFF' + buildCsv(rows), 'text/csv;charset=utf-8');
     toast(`已导出 ${rows.length} 条 CSV`);
   });
 
   els.txtBtn.addEventListener('click', () => {
     const rows = getSelectedResults();
     if (!rows.length) return toast('没有可导出的结果');
-    const txt = buildTxt(rows);
-    download(`cf-opt-${timestamp()}.txt`, txt, 'text/plain;charset=utf-8');
+    download(`cf-opt-${timestamp()}.txt`, buildTxt(rows), 'text/plain;charset=utf-8');
     toast(`已导出 ${rows.length} 条 TXT`);
   });
 
@@ -577,19 +580,25 @@
     }
   });
 
-  // ---------- Load / upload / clear ----------
+  // ============ 默认域名 / 上传 / 清空 ============
+  function normalizeDomainList(text) {
+    return text.split(/\r?\n/)
+      .map(l => l.trim())
+      .filter(l => l && !l.startsWith('#') && !l.startsWith('//'));
+  }
+
   els.loadDefaultBtn.addEventListener('click', async () => {
     try {
-      const res = await fetch('domains.txt?_t=' + Date.now(), { cache: 'no-store' });
+      const res = await fetch(`${DOMAINS_API}?_t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const text = await res.text();
-      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && !l.startsWith('//'));
+      const lines = normalizeDomainList(text);
       if (!lines.length) throw new Error('文件为空');
       els.domainInput.value = lines.join('\n');
       updateGutter();
       toast(`已导入 ${lines.length} 个默认域名`);
     } catch (e) {
-      toast('默认域名库加载失败，请确认 domains.txt 存在');
+      toast('默认域名库加载失败，请确认本地服务已运行');
     }
   });
 
@@ -599,8 +608,7 @@
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      const text = String(reader.result || '');
-      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && !l.startsWith('//'));
+      const lines = normalizeDomainList(String(reader.result || ''));
       if (!lines.length) {
         toast('文件内容为空');
         return;
@@ -624,12 +632,12 @@
     els.progressText.textContent = '等待开始';
   });
 
-  // ---------- Run ----------
   els.runBtn.addEventListener('click', startTest);
 
-  // ---------- Init ----------
+  // ============ 初始化 ============
   initTheme();
   updateGutter();
-  const latencyHeader = document.querySelector('.sortable[data-sort="latency"] .arrow');
-  if (latencyHeader) latencyHeader.textContent = ' ▲';
+  loadIataMap();
+  const latencyArrow = document.querySelector('.sortable[data-sort="latency"] .arrow');
+  if (latencyArrow) latencyArrow.textContent = ' ▲';
 })();
