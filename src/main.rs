@@ -20,13 +20,8 @@ struct ProbeResult {
 }
 
 fn main() {
-    let port = 0; // 让系统分配空闲端口
-    let server = Server::http(("127.0.0.1", port)).unwrap();
-    let actual_port = server.server_addr().to_ip().unwrap().port();
-    let url = format!("http://127.0.0.1:{}", actual_port);
-
-    // 自动打开浏览器
-    let _ = open::that(&url);
+    let server = Server::http(("127.0.0.1", 25880)).unwrap();
+    let _ = open::that("http://127.0.0.1:25880");
 
     let rt = Runtime::new().unwrap();
     let client = reqwest::Client::builder()
