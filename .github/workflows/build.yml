@@ -18,50 +18,51 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # ================= 桌面系统 - Linux 宿主 =================
-          - os: ubuntu-latest
+          # ================= 桌面系统 - Linux 宿主 (Ubuntu 22.04) =================
+          - os: ubuntu-22.04
             target: x86_64-pc-windows-gnu
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-windows-x64.zip
             package_dir: release-package
             ext: exe
             is_zip: true
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             target: i686-pc-windows-gnu
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-windows-x86.zip
             package_dir: release-package
             ext: exe
             is_zip: true
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-linux-x64.tar.gz
             package_dir: release-package
             ext: ""
             is_zip: false
-          - os: ubuntu-latest
+          # 换成 22.04 跑 Linux 32位，避免 24.04 镜像源 404
+          - os: ubuntu-22.04
             target: i686-unknown-linux-gnu
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-linux-x86.tar.gz
             package_dir: release-package
             ext: ""
             is_zip: false
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             target: aarch64-unknown-linux-gnu
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-linux-arm64.tar.gz
             package_dir: release-package
             ext: ""
             is_zip: false
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             target: armv7-unknown-linux-gnueabihf
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-linux-armv7.tar.gz
             package_dir: release-package
             ext: ""
             is_zip: false
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             target: x86_64-unknown-linux-musl
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-linux-musl-x64.tar.gz
             package_dir: release-package
             ext: ""
             is_zip: false
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             target: aarch64-unknown-linux-musl
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-linux-musl-arm64.tar.gz
             package_dir: release-package
@@ -98,17 +99,24 @@ jobs:
         shell: bash
         run: |
           rustup target add ${{ matrix.target }}
-          if [[ "${{ matrix.target }}" == *"windows"* ]] && [[ "${{ runner.os }}" == "Linux" ]]; then
-            sudo apt-get update
-            if [[ "${{ matrix.target }}" == "i686-pc-windows-gnu" ]]; then
-              sudo apt-get install -y gcc-mingw-w64-i686
-            else
-              sudo apt-get install -y gcc-mingw-w64-x86-64
-            fi
-          fi
+          
           if [[ "${{ runner.os }}" == "Linux" ]]; then
-            if [[ "${{ matrix.target }}" == *"i686"* ]]; then sudo apt-get install -y gcc-multilib; fi
-            if [[ "${{ matrix.target }}" == *"aarch64"* ]]; then sudo apt-get install -y gcc-aarch64-linux-gnu; fi
+            sudo apt-get update
+            # Windows GNU 交叉编译依赖
+            if [[ "${{ matrix.target }}" == *"windows"* ]]; then
+              if [[ "${{ matrix.target }}" == "i686-pc-windows-gnu" ]]; then
+                sudo apt-get install -y gcc-mingw-w64-i686
+              else
+                sudo apt-get install -y gcc-mingw-w64-x86-64
+              fi
+            fi
+            # Linux 交叉编译依赖
+            if [[ "${{ matrix.target }}" == *"i686"* && "${{ matrix.target }}" != *"windows"* ]]; then 
+              sudo dpkg --add-architecture i386
+              sudo apt-get update
+              sudo apt-get install -y gcc-multilib libc6-dev-i386 libc6-x32
+            fi
+            if [[ "${{ matrix.target }}" == *"aarch64"* && "${{ matrix.target }}" != *"windows"* ]]; then sudo apt-get install -y gcc-aarch64-linux-gnu; fi
             if [[ "${{ matrix.target }}" == *"armv7"* ]]; then sudo apt-get install -y gcc-arm-linux-gnueabihf; fi
             if [[ "${{ matrix.target }}" == *"musl"* ]]; then sudo apt-get install -y musl-tools; fi
           fi
@@ -118,7 +126,6 @@ jobs:
         run: |
           # 配置交叉编译的链接器环境变量
           if [[ "${{ matrix.target }}" == *"i686-pc-windows-gnu"* ]]; then echo "CARGO_TARGET_I686_PC_WINDOWS_GNU_LINKER=i686-w64-mingw32-gcc" >> $GITHUB_ENV; fi
-          if [[ "${{ matrix.target }}" == "x86_64-unknown-linux-gnu" && "${{ runner.os }}" == "Linux" ]]; then echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=gcc" >> $GITHUB_ENV; fi
           if [[ "${{ matrix.target }}" == "i686-unknown-linux-gnu" ]]; then echo "CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_LINKER=gcc -m32" >> $GITHUB_ENV; fi
           if [[ "${{ matrix.target }}" == "aarch64-unknown-linux-gnu" ]]; then echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> $GITHUB_ENV; fi
           if [[ "${{ matrix.target }}" == "armv7-unknown-linux-gnueabihf" ]]; then echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc" >> $GITHUB_ENV; fi
@@ -146,8 +153,16 @@ jobs:
           echo "1. 双击 bestcf-local 即可运行，浏览器会自动打开。若未打开请手动打开 http://127.0.0.1:25880" >> ${{ matrix.package_dir }}/README.txt
           echo "2. 如果遇到杀毒软件拦截，请加入白名单。" >> ${{ matrix.package_dir }}/README.txt
 
+      # Windows 环境用 PowerShell 原生压缩（解决 zip: command not found）
       - name: Zip Package (Windows)
-        if: matrix.is_zip == true
+        if: matrix.is_zip == true && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path ${{ matrix.package_dir }}/* -DestinationPath ${{ matrix.artifact_name }}
+
+      # Linux/Mac 环境用普通的 zip（如果是 Windows 的 GNU 交叉编译，依然在 ubuntu 跑，用 zip）
+      - name: Zip Package (Unix)
+        if: matrix.is_zip == true && runner.os != 'Windows'
         shell: bash
         run: |
           cd ${{ matrix.package_dir }}
