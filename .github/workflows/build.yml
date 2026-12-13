@@ -15,37 +15,114 @@ on:
 jobs:
   build:
     strategy:
-      fail-fast: false # 👈 核心：一个失败不连累其他平台
+      fail-fast: false
       matrix:
         include:
+          # ================= 桌面系统 - Linux 宿主 =================
           - os: ubuntu-latest
             target: x86_64-pc-windows-gnu
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-windows-x64.zip
             package_dir: release-package
+            ext: exe
+            is_zip: true
+          - os: ubuntu-latest
+            target: i686-pc-windows-gnu
+            artifact_name: bestcf-local-${{ github.event.inputs.version }}-windows-x86.zip
+            package_dir: release-package
+            ext: exe
+            is_zip: true
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-linux-x64.tar.gz
-            package_dir: release-package-linux
+            package_dir: release-package
+            ext: ""
+            is_zip: false
+          - os: ubuntu-latest
+            target: i686-unknown-linux-gnu
+            artifact_name: bestcf-local-${{ github.event.inputs.version }}-linux-x86.tar.gz
+            package_dir: release-package
+            ext: ""
+            is_zip: false
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            artifact_name: bestcf-local-${{ github.event.inputs.version }}-linux-arm64.tar.gz
+            package_dir: release-package
+            ext: ""
+            is_zip: false
+          - os: ubuntu-latest
+            target: armv7-unknown-linux-gnueabihf
+            artifact_name: bestcf-local-${{ github.event.inputs.version }}-linux-armv7.tar.gz
+            package_dir: release-package
+            ext: ""
+            is_zip: false
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            artifact_name: bestcf-local-${{ github.event.inputs.version }}-linux-musl-x64.tar.gz
+            package_dir: release-package
+            ext: ""
+            is_zip: false
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+            artifact_name: bestcf-local-${{ github.event.inputs.version }}-linux-musl-arm64.tar.gz
+            package_dir: release-package
+            ext: ""
+            is_zip: false
+            
+          # ================= 桌面系统 - Mac 宿主 =================
           - os: macos-latest
             target: x86_64-apple-darwin
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-macos-x64.tar.gz
-            package_dir: release-package-macos
+            package_dir: release-package
+            ext: ""
+            is_zip: false
           - os: macos-latest
             target: aarch64-apple-darwin
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-macos-arm64.tar.gz
-            package_dir: release-package-macos-arm64
+            package_dir: release-package
+            ext: ""
+            is_zip: false
+
+          # ================= 桌面系统 - Windows 宿主 =================
+          - os: windows-latest
+            target: aarch64-pc-windows-msvc
+            artifact_name: bestcf-local-${{ github.event.inputs.version }}-windows-arm64.zip
+            package_dir: release-package
+            ext: exe
+            is_zip: true
 
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust
+      - name: Install Rust & Target
+        shell: bash
         run: |
           rustup target add ${{ matrix.target }}
-          if [[ "${{ matrix.target }}" == *"windows"* ]]; then
+          if [[ "${{ matrix.target }}" == *"windows"* ]] && [[ "${{ runner.os }}" == "Linux" ]]; then
             sudo apt-get update
-            sudo apt-get install -y mingw-w64
+            if [[ "${{ matrix.target }}" == "i686-pc-windows-gnu" ]]; then
+              sudo apt-get install -y gcc-mingw-w64-i686
+            else
+              sudo apt-get install -y gcc-mingw-w64-x86-64
+            fi
           fi
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            if [[ "${{ matrix.target }}" == *"i686"* ]]; then sudo apt-get install -y gcc-multilib; fi
+            if [[ "${{ matrix.target }}" == *"aarch64"* ]]; then sudo apt-get install -y gcc-aarch64-linux-gnu; fi
+            if [[ "${{ matrix.target }}" == *"armv7"* ]]; then sudo apt-get install -y gcc-arm-linux-gnueabihf; fi
+            if [[ "${{ matrix.target }}" == *"musl"* ]]; then sudo apt-get install -y musl-tools; fi
+          fi
+
+      - name: Configure Linkers
+        shell: bash
+        run: |
+          # 配置交叉编译的链接器环境变量
+          if [[ "${{ matrix.target }}" == *"i686-pc-windows-gnu"* ]]; then echo "CARGO_TARGET_I686_PC_WINDOWS_GNU_LINKER=i686-w64-mingw32-gcc" >> $GITHUB_ENV; fi
+          if [[ "${{ matrix.target }}" == "x86_64-unknown-linux-gnu" && "${{ runner.os }}" == "Linux" ]]; then echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=gcc" >> $GITHUB_ENV; fi
+          if [[ "${{ matrix.target }}" == "i686-unknown-linux-gnu" ]]; then echo "CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_LINKER=gcc -m32" >> $GITHUB_ENV; fi
+          if [[ "${{ matrix.target }}" == "aarch64-unknown-linux-gnu" ]]; then echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> $GITHUB_ENV; fi
+          if [[ "${{ matrix.target }}" == "armv7-unknown-linux-gnueabihf" ]]; then echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc" >> $GITHUB_ENV; fi
+          if [[ "${{ matrix.target }}" == "aarch64-unknown-linux-musl" ]]; then echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gnu-gcc" >> $GITHUB_ENV; fi
 
       - name: Build
         env:
@@ -70,14 +147,14 @@ jobs:
           echo "2. 如果遇到杀毒软件拦截，请加入白名单。" >> ${{ matrix.package_dir }}/README.txt
 
       - name: Zip Package (Windows)
-        if: contains(matrix.target, 'windows')
+        if: matrix.is_zip == true
         shell: bash
         run: |
           cd ${{ matrix.package_dir }}
           zip -r ../${{ matrix.artifact_name }} .
 
       - name: Tar Package (Unix)
-        if: "!contains(matrix.target, 'windows')"
+        if: matrix.is_zip == false
         shell: bash
         run: |
           cd ${{ matrix.package_dir }}
@@ -109,4 +186,4 @@ jobs:
           draft: false
           prerelease: false
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # 👈 这里改回系统自带的即可
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
