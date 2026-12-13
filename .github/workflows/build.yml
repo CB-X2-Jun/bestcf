@@ -1,48 +1,112 @@
-name: Build Windows EXE
+name: Build and Release
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号 (例如 v0.1.1)'
+        required: true
+        default: 'v0.1.1'
+      description:
+        description: 'Release 描述'
+        required: true
+        default: '修复部分已知问题。'
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-pc-windows-gnu
+            artifact_name: bestcf-local-${{ github.event.inputs.version }}-windows-x64.zip
+            package_dir: release-package
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact_name: bestcf-local-${{ github.event.inputs.version }}-linux-x64.tar.gz
+            package_dir: release-package-linux
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            artifact_name: bestcf-local-${{ github.event.inputs.version }}-macos-x64.tar.gz
+            package_dir: release-package-macos
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact_name: bestcf-local-${{ github.event.inputs.version }}-macos-arm64.tar.gz
+            package_dir: release-package-macos-arm64
+
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust target
+      - name: Install Rust
         run: |
-          rustup target add x86_64-pc-windows-gnu
-          sudo apt-get update
-          sudo apt-get install -y mingw-w64
+          rustup target add ${{ matrix.target }}
+          if [[ "${{ matrix.target }}" == *"windows"* ]]; then
+            sudo apt-get update
+            sudo apt-get install -y mingw-w64
+          fi
 
       - name: Build
-        run: cargo build --release --target x86_64-pc-windows-gnu
+        env:
+          RELEASE_VERSION: ${{ github.event.inputs.version }}
+        run: cargo build --release --target ${{ matrix.target }}
 
-      - name: Prepare Release Package
+      - name: Prepare Package
+        shell: bash
         run: |
-          # 1. 创建发布专用的临时目录
-          mkdir -p release-package
+          mkdir -p ${{ matrix.package_dir }}
           
-          # 2. 将编译好的 exe 复制进去
-          cp target/x86_64-pc-windows-gnu/release/bestcf-local.exe release-package/
+          # 根据平台复制二进制文件
+          if [[ "${{ matrix.target }}" == *"windows"* ]]; then
+            cp target/${{ matrix.target }}/release/bestcf-local.exe ${{ matrix.package_dir }}/
+          else
+            cp target/${{ matrix.target }}/release/bestcf-local ${{ matrix.package_dir }}/
+          fi
           
-          # 3. 将 web 文件夹复制进去
-          # 注意：如果你的 web 文件夹在根目录，直接用下面这行即可
-          cp -r web release-package/
+          cp -r web ${{ matrix.package_dir }}/
           
-          # 4. 可以在里面附带一个简单的 Readme
-          echo "BestCF 本地版启动说明：" > release-package/README.txt
-          echo "1. 双击 bestcf-local.exe 即可运行，浏览器会自动打开。若未打开请手动打开 http://127.0.0.1:25880" >> release-package/README.txt
-          echo "2. 如果遇到杀毒软件拦截（如 360），请加入白名单。" >> release-package/README.txt
-          
-          # 5. 进入该目录并压缩为 zip
-          cd release-package
-          zip -r ../bestcf-local-windows-x64.zip .
+          echo "BestCF 本地版启动说明：" > ${{ matrix.package_dir }}/README.txt
+          echo "1. 双击 bestcf-local 即可运行，浏览器会自动打开。若未打开请手动打开 http://127.0.0.1:25880" >> ${{ matrix.package_dir }}/README.txt
+          echo "2. 如果遇到杀毒软件拦截，请加入白名单。" >> ${{ matrix.package_dir }}/README.txt
 
-      - name: Upload artifact
+      - name: Zip Package (Windows)
+        if: contains(matrix.target, 'windows')
+        shell: bash
+        run: |
+          cd ${{ matrix.package_dir }}
+          zip -r ../${{ matrix.artifact_name }} .
+
+      - name: Tar Package (Unix)
+        if: "!contains(matrix.target, 'windows')"
+        shell: bash
+        run: |
+          cd ${{ matrix.package_dir }}
+          tar -czvf ../${{ matrix.artifact_name }} .
+
+      - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: bestcf-local-windows-x64
-          path: bestcf-local-windows-x64.zip
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_name }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.version }}
+          name: BestCF-Local ${{ github.event.inputs.version }}
+          body: ${{ github.event.inputs.description }}
+          files: artifacts/*
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
