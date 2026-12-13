@@ -6,12 +6,11 @@ fn main() {
         if std::env::consts::OS == "linux" {
             res.set_windres_path("x86_64-w64-mingw32-windres");
             res.set_ar_path("x86_64-w64-mingw32-ar");
-            res.set_gcc_path("x86_64-w64-mingw32-gcc");
+            // 删掉了之前的 set_gcc_path，因为这玩意根本不存在
         }
 
-        // 从环境变量读取版本号（在 CI 中传入），如果没有则用默认
         let version = std::env::var("RELEASE_VERSION").unwrap_or_else(|_| "0.1.1".to_string());
-        let version_clean = version.trim_start_matches('v'); // 去掉 v 前缀
+        let version_clean = version.trim_start_matches('v');
 
         res.set("CompanyName", "CB_X2_Jun");
         res.set("FileDescription", "CF 域名在线优选本地版");
