@@ -12,7 +12,7 @@ serde_urlencoded = "0.7"
 open = "5"
 
 [build-dependencies]
-winres = "0.1"
+embed-resource = "2.4"
 
 [profile.release]
 strip = true
