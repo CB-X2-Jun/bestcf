@@ -1,5 +1,4 @@
-01-cctv.com
-01-qq.com
+0a.is-a.dev
 101yaoye.com
 16k.club
 224322.xyz
@@ -58,6 +57,7 @@ cdn.nodeimage.com
 cdn.sketch.com
 cdn.tzpro.xyz
 cdn.violet.vin
+cdnjs.cloudflare.com
 cdnjs.com
 cdnjs.loli.net
 cdns.doon.eu.org
@@ -73,6 +73,7 @@ cf.468123.xyz
 cf.777791.xyz
 cf.877774.xyz
 cf.92555.xyz
+cf.92666.cfd
 cf.drxian.dpdns.org
 cf.itv888.cn
 cf.nyanya.moe
@@ -100,12 +101,14 @@ codeforces.com
 codexradar.com
 constitution.congress.gov
 cozylife.app
+create.com
 crinacle.com
 crowdstrike.com
 cu.zxy88.eu.org
 d.lma.de5.net
 dango.co
 dash.domain.digitalplat.org
+date.is
 db-ip.com
 de.102198.xyz
 debot.ai
@@ -163,6 +166,7 @@ help.x.com
 hentaiverse.org
 hitcon.org
 hlevakha.gov.ua
+homeip.zsh.kdns.fr
 hostinger.com
 hubspot.com
 hsl.upstate.edu
@@ -179,6 +183,7 @@ icp.gov.moe
 idc.urkeji.com
 iili.io
 ikankeji.com
+iloveyou.pages.dev
 image.x2cb.cc.cd
 images.chesscomfiles.com
 img.856518.xyz
@@ -250,6 +255,7 @@ nist.gov
 noc.one
 nodejs.org
 nodeloc.cc
+npm.js.org
 ooo.0o0.ooo
 op.chinwa.eu.cc
 openai.com
@@ -260,6 +266,7 @@ packtpub.com
 page.mercer.com
 peace-cfcf.cb5.de5.net
 ping.pe
+pkg.bot
 prizepicks.com
 pt.btschool.club
 pttime.org
@@ -292,6 +299,7 @@ singapore.com
 skk.moe
 smapi.xystem138.com
 snipaste1.speedip.eu.org
+socket.dev
 sourceforge.net
 spic.pages.dev
 spirol.com
