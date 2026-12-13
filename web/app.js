@@ -219,7 +219,7 @@
   async function measureAddress(item, timeout, signal) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeout);
+      const timer = setTimeout(() => controller.abort(), timeout+15000);
       const onAbort = () => controller.abort();
       if (signal) signal.addEventListener('abort', onAbort);
 
