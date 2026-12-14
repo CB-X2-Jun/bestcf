@@ -18,7 +18,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # ================= 桌面系统 - Linux 宿主 (Ubuntu 22.04) =================
           - os: ubuntu-22.04
             target: x86_64-pc-windows-gnu
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-windows-x64.zip
@@ -37,7 +36,6 @@ jobs:
             package_dir: release-package
             ext: ""
             is_zip: false
-          # 换成 22.04 跑 Linux 32位，避免 24.04 镜像源 404
           - os: ubuntu-22.04
             target: i686-unknown-linux-gnu
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-linux-x86.tar.gz
@@ -68,8 +66,7 @@ jobs:
             package_dir: release-package
             ext: ""
             is_zip: false
-            
-          # ================= 桌面系统 - Mac 宿主 =================
+
           - os: macos-latest
             target: x86_64-apple-darwin
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-macos-x64.tar.gz
@@ -83,7 +80,6 @@ jobs:
             ext: ""
             is_zip: false
 
-          # ================= 桌面系统 - Windows 宿主 =================
           - os: windows-latest
             target: aarch64-pc-windows-msvc
             artifact_name: bestcf-local-${{ github.event.inputs.version }}-windows-arm64.zip
@@ -99,10 +95,9 @@ jobs:
         shell: bash
         run: |
           rustup target add ${{ matrix.target }}
-          
+
           if [[ "${{ runner.os }}" == "Linux" ]]; then
             sudo apt-get update
-            # Windows GNU 交叉编译依赖
             if [[ "${{ matrix.target }}" == *"windows"* ]]; then
               if [[ "${{ matrix.target }}" == "i686-pc-windows-gnu" ]]; then
                 sudo apt-get install -y gcc-mingw-w64-i686
@@ -110,8 +105,7 @@ jobs:
                 sudo apt-get install -y gcc-mingw-w64-x86-64
               fi
             fi
-            # Linux 交叉编译依赖
-            if [[ "${{ matrix.target }}" == *"i686"* && "${{ matrix.target }}" != *"windows"* ]]; then 
+            if [[ "${{ matrix.target }}" == *"i686"* && "${{ matrix.target }}" != *"windows"* ]]; then
               sudo dpkg --add-architecture i386
               sudo apt-get update
               sudo apt-get install -y gcc-multilib libc6-dev-i386 libc6-x32
@@ -124,9 +118,8 @@ jobs:
       - name: Configure Linkers
         shell: bash
         run: |
-          # 配置交叉编译的链接器环境变量
           if [[ "${{ matrix.target }}" == *"i686-pc-windows-gnu"* ]]; then echo "CARGO_TARGET_I686_PC_WINDOWS_GNU_LINKER=i686-w64-mingw32-gcc" >> $GITHUB_ENV; fi
-          if [[ "${{ matrix.target }}" == "i686-unknown-linux-gnu" ]]; then 
+          if [[ "${{ matrix.target }}" == "i686-unknown-linux-gnu" ]]; then
             echo "CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_LINKER=gcc" >> $GITHUB_ENV
             echo "CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-m32" >> $GITHUB_ENV
           fi
@@ -143,28 +136,21 @@ jobs:
         shell: bash
         run: |
           mkdir -p ${{ matrix.package_dir }}
-          
           if [[ "${{ matrix.target }}" == *"windows"* ]]; then
             cp target/${{ matrix.target }}/release/bestcf-local.exe ${{ matrix.package_dir }}/
           else
             cp target/${{ matrix.target }}/release/bestcf-local ${{ matrix.package_dir }}/
           fi
-          
           cp -r web ${{ matrix.package_dir }}/
-          
-          echo "BestCF 本地版启动说明：" > ${{ matrix.package_dir }}/README.txt
-          echo "1. 双击 bestcf-local 即可运行，浏览器会自动打开。若未打开请手动打开 http://127.0.0.1:25880" >> ${{ matrix.package_dir }}/README.txt
-          echo "2. 如果遇到杀毒软件拦截，请加入白名单。" >> ${{ matrix.package_dir }}/README.txt
+          printf "BestCF 本地版启动说明：\n1. 双击或运行 bestcf-local 即可，浏览器会自动打开。若未打开请手动访问 http://127.0.0.1:25880\n2. 如果遇到杀毒软件或权限拦截，请加入白名单 / chmod +x。\n" > ${{ matrix.package_dir }}/README.txt
 
-      # Windows 环境用 PowerShell 原生压缩（解决 zip: command not found）
-      - name: Zip Package (Windows)
+      - name: Zip Package (Windows Runner)
         if: matrix.is_zip == true && runner.os == 'Windows'
         shell: pwsh
         run: |
           Compress-Archive -Path ${{ matrix.package_dir }}/* -DestinationPath ${{ matrix.artifact_name }}
 
-      # Linux/Mac 环境用普通的 zip（如果是 Windows 的 GNU 交叉编译，依然在 ubuntu 跑，用 zip）
-      - name: Zip Package (Unix)
+      - name: Zip Package (Unix Runner)
         if: matrix.is_zip == true && runner.os != 'Windows'
         shell: bash
         run: |
@@ -184,8 +170,34 @@ jobs:
           name: ${{ matrix.artifact_name }}
           path: ${{ matrix.artifact_name }}
 
+  build-freebsd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build on FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkg install -y rust cmake gmake perl5 nasm pkgconf
+          run: |
+            export RELEASE_VERSION="${{ github.event.inputs.version }}"
+            cargo build --release
+            mkdir -p release-package-freebsd
+            cp target/release/bestcf-local release-package-freebsd/
+            cp -r web release-package-freebsd/
+            printf "BestCF 本地版启动说明：\n1. 运行 ./bestcf-local 即可，浏览器会自动打开。若未打开请手动访问 http://127.0.0.1:25880\n2. 如果遇到权限拦截，请 chmod +x 或加入白名单。\n" > release-package-freebsd/README.txt
+            chmod +x release-package-freebsd/bestcf-local
+            tar -czvf bestcf-local-${{ github.event.inputs.version }}-freebsd-x64.tar.gz -C release-package-freebsd .
+
+      - name: Upload FreeBSD Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bestcf-local-${{ github.event.inputs.version }}-freebsd-x64.tar.gz
+          path: bestcf-local-${{ github.event.inputs.version }}-freebsd-x64.tar.gz
+
   release:
-    needs: build
+    needs: [build, build-freebsd]
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts
