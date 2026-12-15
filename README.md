@@ -19,24 +19,25 @@
 - [x] Windows x64 (x86_64)
 - [x] Windows x86 (32位)
 - [x] Windows arm64
-- [x] Linux x64 (gnu)
-- [x] Linux x86 (gnu, 32位)
+- [x] Linux x64 (glibc)
+- [x] Linux x86 (glibc, 32位)
 - [x] Linux arm64 (aarch64)
 - [x] Linux armv7
 - [x] Linux musl (x64 / arm64，适用于 Alpine 等无 glibc 环境)
 - [x] MacOS arm64 (Apple Silicon)
 - [x] MacOS x64 (Intel)
+- [x] FreeBSD x64 (amd64 / x86_64)
 
 ### 🚧 暂不支持 / 计划中
 
 - [ ] iOS (iPhone / iPad)
 - [ ] Android / HarmonyOS (手机 / 平板)
-- [ ] FreeBSD / OpenBSD (类 Unix 系统)
+- [ ] OpenBSD
 - [ ] 路由器系统 (OpenWrt / Padavan 等嵌入式系统)
 
-> *注：移动端（iOS/Android/纯血鸿蒙 NEXT）因为系统安全沙盒机制限制，不允许应用在后台随意监听本地 HTTP 端口供浏览器调用。鸿蒙系统虽然兼容 Android APK，但受限于此架构，本项目暂无法提供移动端版本。如需移动端，需彻底重写为原生 App。*
+> *注：移动端（iOS/Android/纯血鸿蒙 NEXT）因为系统沙盒与后台进程限制，当前“本地 HTTP 服务 + 浏览器访问”的架构不适合直接搬过去，后续如需支持需改为内嵌 WebView 的原生 App。*
 >
-> *注：路由器等嵌入式系统由于内存资源紧张且架构繁杂，暂未提供预编译版本。如需在路由器运行，建议使用 Linux musl 版本尝试通过命令行运行（需带 Web 界面支持）。*
+> *注：OpenBSD、OpenWrt / Padavan 等暂未提供预编译包；无头设备上的远程访问还需要后续加入 `--bind 0.0.0.0 --no-open` 等参数支持。*
 
 ## 🛠️ 使用方法
 
