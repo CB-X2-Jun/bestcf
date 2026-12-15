@@ -263,7 +263,7 @@ jobs:
             <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
             <plist version="1.0"><dict>
             <key>CFBundleExecutable</key><string>bestcf-local</string>
-            <key>CFBundleIdentifier</key><string>com.cbx2jun.bestcf</string>
+            <key>CFBundleIdentifier</key><string>mt.cn.cbet.bestcf</string>
             <key>CFBundleName</key><string>BestCF Local</string>
             <key>CFBundleIconFile</key><string>AppIcon</string>
             <key>CFBundlePackageType</key><string>APPL</string>
