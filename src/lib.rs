@@ -50,7 +50,7 @@ pub fn run_server(bind: &str, port: u16, web_dir: Option<String>, no_open: bool)
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_cbx2jun_bestcf_MainActivity_startServer(
+pub extern "system" fn Java_mt_cn_cbet_bestcf_MainActivity_startServer(
     _env: JNIEnv,
     _class: JClass,
     port: jint,
