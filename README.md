@@ -1,6 +1,6 @@
 # BestCF-Local
 
-在线 CF 域名优选，支持官方边缘域名、第三方优选域名、反代域名（PROXYIP 域名）。
+在线 CF 域名本地优选，支持官方边缘域名、第三方优选域名、反代域名（PROXYIP 域名）。
 
 纯本地运行，测速请求由本机直接发起，不受浏览器 CORS 限制，反代域名即使无有效证书也能测出真实延迟与落地机房。测速结果受当前系统代理或 VPN 环境影响，可反映真实链路质量。
 
@@ -16,28 +16,32 @@
 
 本项目提供全平台、多架构的预编译版本：
 
-- [x] Windows x64 (x86_64)
-- [x] Windows x86 (32位)
-- [x] Windows arm64
+- [x] Windows x64 (x86_64, MSVC)
+- [x] Windows x86 (32位, MSVC)
+- [x] Windows arm64 (MSVC)
 - [x] Linux x64 (glibc)
 - [x] Linux x86 (glibc, 32位)
 - [x] Linux arm64 (aarch64)
 - [x] Linux armv7
 - [x] Linux musl (x64 / arm64，适用于 Alpine 等无 glibc 环境)
-- [x] MacOS arm64 (Apple Silicon)
-- [x] MacOS x64 (Intel)
+- [x] macOS arm64 (Apple Silicon)
+- [x] macOS x64 (Intel)
 - [x] FreeBSD x64 (amd64 / x86_64)
+- [x] Android arm64-v8a（64 位 ARM，覆盖绝大多数现代手机/平板；HarmonyOS 1~4 兼容 Android APK 的设备也可安装，**建议自行设置允许后台运行**）
 
 ### 🚧 暂不支持 / 计划中
-
+- [ ] Android armeabi-v7a（32 位老设备）
+- [ ] Android x86 / x86_64（模拟器、x86 平板）
 - [ ] iOS (iPhone / iPad)
-- [ ] Android / HarmonyOS (手机 / 平板)
+- [ ] HarmonyOS NEXT（纯血鸿蒙，需 ArkTS + OHOS 原生重写）
 - [ ] OpenBSD
-- [ ] 路由器系统 (OpenWrt / Padavan 等嵌入式系统)
+- [ ] 路由器系统（OpenWrt / Padavan 等嵌入式系统）
 
-> *注：移动端（iOS/Android/纯血鸿蒙 NEXT）因为系统沙盒与后台进程限制，当前“本地 HTTP 服务 + 浏览器访问”的架构不适合直接搬过去，后续如需支持需改为内嵌 WebView 的原生 App。*
+> *注：当前 Android 版本仅提供 `arm64-v8a` 单 ABI，APK 体积更小，适合主流真机直接安装；x86/x86_64 模拟器或 32 位老设备暂未打包。*
 >
-> *注：OpenBSD、OpenWrt / Padavan 等暂未提供预编译包；无头设备上的远程访问还需要后续加入 `--bind 0.0.0.0 --no-open` 等参数支持。*
+> *注：移动端当前通过内嵌 WebView 加载本地 `127.0.0.1:25880` 服务，不依赖外部浏览器。iOS 因签名分发成本暂未提供；纯血鸿蒙 NEXT 不兼容 APK，需重写 UI。*
+>
+> *注：OpenWrt / Padavan 等无头设备需要后续加入 `--bind 0.0.0.0 --no-open` 等参数并做低并发调优。*
 
 ## 🛠️ 使用方法
 
