@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '版本号 (例如 v0.2.0)'
+        description: '版本号 (例如 v0.1.6)'
         required: true
-        default: 'v0.2.0'
+        default: 'v0.1.6'
       description:
         description: 'Release 描述'
         required: true
-        default: '新增 Android arm64-v8a 与全平台图标支持。'
+        default: 'Android 全 ABI（单包 + Universal）；修复 Windows 属性中文乱码。'
 
 jobs:
   build-linux:
@@ -302,19 +302,43 @@ jobs:
         with:
           gradle-version: 8.7
 
-      - name: Build Rust Android JNI Lib
+      - name: Build Rust Android Libs (all ABIs)
         shell: bash
         run: |
-          rustup target add aarch64-linux-android
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
           TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
-          export CC_aarch64_linux_android="$TOOLCHAIN/bin/aarch64-linux-android21-clang"
-          export AR_aarch64_linux_android="$TOOLCHAIN/bin/llvm-ar"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/bin/aarch64-linux-android21-clang"
+          BIN="$TOOLCHAIN/bin"
+
+          export CC_aarch64_linux_android="$BIN/aarch64-linux-android21-clang"
+          export AR_aarch64_linux_android="$BIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android21-clang"
           cargo build --release --target aarch64-linux-android --lib
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
-          cp target/aarch64-linux-android/release/libbestcf.so android/app/src/main/jniLibs/arm64-v8a/libbestcf.so
+          cp target/aarch64-linux-android/release/libbestcf.so android/app/src/main/jniLibs/arm64-v8a/
 
-      - name: Build APK
+          export CC_armv7_linux_androideabi="$BIN/armv7a-linux-androideabi21-clang"
+          export CC_armv7a_linux_androideabi="$BIN/armv7a-linux-androideabi21-clang"
+          export AR_armv7_linux_androideabi="$BIN/llvm-ar"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$BIN/armv7a-linux-androideabi21-clang"
+          cargo build --release --target armv7-linux-androideabi --lib
+          mkdir -p android/app/src/main/jniLibs/armeabi-v7a
+          cp target/armv7-linux-androideabi/release/libbestcf.so android/app/src/main/jniLibs/armeabi-v7a/
+
+          export CC_x86_64_linux_android="$BIN/x86_64-linux-android21-clang"
+          export AR_x86_64_linux_android="$BIN/llvm-ar"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$BIN/x86_64-linux-android21-clang"
+          cargo build --release --target x86_64-linux-android --lib
+          mkdir -p android/app/src/main/jniLibs/x86_64
+          cp target/x86_64-linux-android/release/libbestcf.so android/app/src/main/jniLibs/x86_64/
+
+          export CC_i686_linux_android="$BIN/i686-linux-android21-clang"
+          export AR_i686_linux_android="$BIN/llvm-ar"
+          export CARGO_TARGET_I686_LINUX_ANDROID_LINKER="$BIN/i686-linux-android21-clang"
+          cargo build --release --target i686-linux-android --lib
+          mkdir -p android/app/src/main/jniLibs/x86
+          cp target/i686-linux-android/release/libbestcf.so android/app/src/main/jniLibs/x86/
+
+      - name: Build APK (all ABIs + universal)
         shell: bash
         run: |
           cd android
@@ -322,7 +346,7 @@ jobs:
           VERSION_CLEAN="${VERSION_CLEAN#v}"
           gradle assembleRelease --no-daemon -PversionName="$VERSION_CLEAN"
 
-      - name: Sign APK (v1 + v2 + v3)
+      - name: Sign APKs (v1 + v2 + v3)
         shell: bash
         run: |
           cd android
@@ -332,23 +356,36 @@ jobs:
           [ -z "$STORE_PASS" ] && STORE_PASS="bestcf123"
           [ -z "$KEY_PASS" ] && KEY_PASS="$STORE_PASS"
           [ -z "$KEY_ALIAS" ] && KEY_ALIAS="bestcf"
+
           if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
             echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > release.keystore
           else
             keytool -genkeypair -v -keystore release.keystore -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -storepass "$STORE_PASS" -keypass "$KEY_PASS" -dname "CN=CB_X2_Jun, OU=BestCF, O=BestCF, L=Shanghai, S=Shanghai, C=CN"
           fi
-          UNSIGNED=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
-          echo "Unsigned APK: $UNSIGNED"
-          zipalign -f 4 "$UNSIGNED" app-aligned.apk
-          OUT="bestcf-local-${{ github.event.inputs.version }}-android-arm64-v8a.apk"
-          apksigner sign --ks release.keystore --ks-pass pass:"$STORE_PASS" --key-pass pass:"$KEY_PASS" --ks-key-alias "$KEY_ALIAS" --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --min-sdk-version 21 --out "$OUT" app-aligned.apk
-          apksigner verify --verbose --print-certs "$OUT"
-          cp "$OUT" "../$OUT"
+
+          for UNSIGNED in app/build/outputs/apk/release/*.apk; do
+            [ -e "$UNSIGNED" ] || continue
+            BASE=$(basename "$UNSIGNED" .apk)
+            LABEL="android-universal"
+            if [[ "$BASE" == *"universal"* ]]; then LABEL="android-universal"
+            elif [[ "$BASE" == *"arm64-v8a"* ]]; then LABEL="android-arm64-v8a"
+            elif [[ "$BASE" == *"armeabi-v7a"* ]]; then LABEL="android-armeabi-v7a"
+            elif [[ "$BASE" == *"x86_64"* ]]; then LABEL="android-x86_64"
+            elif [[ "$BASE" == *"x86"* ]]; then LABEL="android-x86"
+            fi
+
+            ALIGNED="app-aligned-${LABEL}.apk"
+            zipalign -f 4 "$UNSIGNED" "$ALIGNED"
+            OUT="bestcf-local-${{ github.event.inputs.version }}-${LABEL}.apk"
+            apksigner sign --ks release.keystore --ks-pass pass:"$STORE_PASS" --key-pass pass:"$KEY_PASS" --ks-key-alias "$KEY_ALIAS" --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --min-sdk-version 21 --out "$OUT" "$ALIGNED"
+            apksigner verify --verbose --print-certs "$OUT"
+            cp "$OUT" "../$OUT"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
-          name: bestcf-local-${{ github.event.inputs.version }}-android-arm64-v8a.apk
-          path: bestcf-local-${{ github.event.inputs.version }}-android-arm64-v8a.apk
+          name: android-apks
+          path: bestcf-local-${{ github.event.inputs.version }}-android-*.apk
 
   release:
     needs: [build-linux, build-windows, build-macos, build-freebsd, build-android]
