@@ -8,7 +8,7 @@ fn main() {
         let out_dir = env::var("OUT_DIR").unwrap();
         let rc_path = Path::new(&out_dir).join("resource.rc");
 
-        let version = env::var("RELEASE_VERSION").unwrap_or_else(|_| "0.1.4".to_string());
+        let version = env::var("RELEASE_VERSION").unwrap_or_else(|_| "0.2.0".to_string());
         let version_clean = version.trim_start_matches('v');
         let parts: Vec<&str> = version_clean.split('.').collect();
         let major = parts.get(0).unwrap_or(&"0");
@@ -25,7 +25,8 @@ fn main() {
             String::new()
         };
 
-        let rc_content = format!(r#"{icon_line}1 VERSIONINFO
+        let rc_content = format!(r#"#pragma code_page(65001)
+{icon_line}1 VERSIONINFO
 FILEVERSION {major},{minor},{patch},{build}
 PRODUCTVERSION {major},{minor},{patch},{build}
 FILEFLAGSMASK 0x3fL
@@ -55,7 +56,10 @@ END
 "#);
 
         let mut file = File::create(&rc_path).unwrap();
+        // UTF-8 BOM + #pragma code_page(65001)，保证 rc.exe 正确读取中文
+        file.write_all(&[0xEF, 0xBB, 0xBF]).unwrap();
         file.write_all(rc_content.as_bytes()).unwrap();
+
         embed_resource::compile(&rc_path, embed_resource::NONE);
     }
 }
