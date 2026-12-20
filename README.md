@@ -28,10 +28,11 @@
 - [x] macOS x64 (Intel)
 - [x] FreeBSD x64 (amd64 / x86_64)
 - [x] Android arm64-v8a（64 位 ARM，覆盖绝大多数现代手机/平板；HarmonyOS 1~4 兼容 Android APK 的设备也可安装，**建议自行设置允许后台运行**）
-
+- [x] Android armeabi-v7a（32 位老设备）
+- [x] Android x86_64（模拟器 / x86_64 平板）
+- [x] Android x86（32 位模拟器 / x86 平板）
+- [x] Android Universal（通用，单包包含全部 ABI，不确定架构时下载这个）
 ### 🚧 暂不支持 / 计划中
-- [ ] Android armeabi-v7a（32 位老设备）
-- [ ] Android x86 / x86_64（模拟器、x86 平板）
 - [ ] iOS (iPhone / iPad)
 - [ ] HarmonyOS NEXT（纯血鸿蒙，需 ArkTS + OHOS 原生重写）
 - [ ] OpenBSD
